@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MLBB Skin Checker (Lokal)</title>
+  <style>
+    :root {
+      --bg: #07070d;
+      --card: #12121e;
+      --border: #252538;
+      --text: #eef0f7;
+      --muted: #8f94ab;
+      --accent: #f5b942;
+      --ok: #2ecc71;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    .sub { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    input, select, button {
+      background: #0b0b14;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 14px;
+    }
+    button {
+      background: var(--accent);
+      color: #111;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: #1d1d2f;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .stats { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--muted); }
+    .stats b { color: var(--text); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+      gap: 10px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      cursor: pointer;
+      transition: border-color .15s, transform .1s;
+    }
+    .card img {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      object-fit: cover;
+      border-radius: 8px;
+      margin-bottom: 8px;
+      background: #0b0b14;
+      display: block;
+    }
+    .card:hover { border-color: #46466b; }
+    .card.owned { border-color: var(--ok); background: #102018; }
+    .hero { font-size: 12px; color: var(--muted); }
+    .skin { font-size: 14px; font-weight: 600; margin: 4px 0 6px; }
+    .meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+    .badge {
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: #1d1d2f;
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>MLBB Skin Collection Checker</h1>
+    <div class="sub">100% lokal (katalog tersimpan offline + cek nickname via api.isan.eu.org)</div>
+
+    <div class="panel">
+      <input id="uid" placeholder="User ID (cth: 24855837)" />
+      <input id="zone" placeholder="Zone ID (cth: 2029)" style="width:140px" />
+      <button id="cekBtn">Cek Nickname</button>
+      <span id="nickOut" style="font-size:14px;color:var(--accent);font-weight:600"></span>
+    </div>
+
+    <div class="panel">
+      <input id="search" placeholder="Cari hero / skin..." style="flex:1;min-width:180px" />
+      <select id="tier">
+        <option value="">Semua Tier</option>
+      </select>
+      <select id="ownedFilter">
+        <option value="all">Semua</option>
+        <option value="owned">Dimiliki</option>
+        <option value="missing">Belum Punya</option>
+      </select>
+      <button class="secondary" id="exportBtn">Export JSON</button>
+      <button class="secondary" id="importBtn">Import JSON</button>
+      <input type="file" id="importFile" accept="application/json" hidden />
+    </div>
+
+    <div class="panel stats" id="stats">Memuat katalog skin...</div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let skins = [];
+    let owned = new Set();
+
+    function storageKey() {
+      const u = $("uid").value.trim() || "default";
+      const z = $("zone").value.trim() || "0";
+      return `mlbb_owned_${u}_${z}`;
+    }
+
+    function loadOwned() {
+      try {
+        owned = new Set(JSON.parse(localStorage.getItem(storageKey()) || "[]"));
+      } catch {
+        owned = new Set();
+      }
+    }
+
+    function saveOwned() {
+      localStorage.setItem(storageKey(), JSON.stringify([...owned]));
+    }
+
+    function render() {
+      const q = $("search").value.trim().toLowerCase();
+      const t = $("tier").value;
+      const f = $("ownedFilter").value;
+
+      const filtered = skins.filter((s) => {
+        if (t && s.tier !== t) return false;
+        const isOwned = owned.has(s.slug);
+        if (f === "owned" && !isOwned) return false;
+        if (f === "missing" && isOwned) return false;
+        if (q && !(`${s.hero} ${s.skin} ${s.tag}`).toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const byTier = {};
+      for (const s of skins) {
+        if (owned.has(s.slug)) byTier[s.tier] = (byTier[s.tier] || 0) + 1;
+      }
+      const tierSummary = Object.entries(byTier).map(([k, v]) => `${k}: <b>${v}</b>`).join(" · ");
+      $("stats").innerHTML = `Total Katalog: <b>${skins.length}</b> · Dimiliki: <b>${owned.size}</b> · Ditampilkan: <b>${filtered.length}</b>${tierSummary ? " · " + tierSummary : ""}`;
+
+      const grid = $("grid");
+      grid.innerHTML = "";
+      for (const s of filtered.slice(0, 300)) {
+        const div = document.createElement("div");
+        div.className = "card" + (owned.has(s.slug) ? " owned" : "");
+        div.innerHTML = `
+          ${s.image ? `<img src="${s.image}" loading="lazy" alt="${s.skin}" onerror="this.style.display='none'" />` : ""}
+          <div class="hero">${s.hero}</div>
+          <div class="skin">${s.skin}</div>
+          <div class="meta"><span class="badge">${s.tier}</span><span>${s.tag || "-"}</span></div>
+        `;
+        div.onclick = () => {
+          if (owned.has(s.slug)) owned.delete(s.slug);
+          else owned.add(s.slug);
+          saveOwned();
+          render();
+        };
+        grid.appendChild(div);
+      }
+    }
+
+    $("cekBtn").onclick = async () => {
+      const id = $("uid").value.trim();
+      const zone = $("zone").value.trim();
+      if (!id || !zone) return;
+      $("nickOut").textContent = "Mencari...";
+      loadOwned();
+      render();
+      try {
+        const res = await fetch(`/api/nickname?id=${encodeURIComponent(id)}&zone=${encodeURIComponent(zone)}`);
+        const data = await res.json();
+        $("nickOut").textContent = data.name || data.nickname || data.message || JSON.stringify(data);
+      } catch (e) {
+        $("nickOut").textContent = "Gagal cek nickname";
+      }
+    };
+
+    $("exportBtn").onclick = () => {
+      const blob = new Blob([JSON.stringify([...owned], null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${storageKey()}.json`;
+      a.click();
+    };
+
+    $("importBtn").onclick = () => $("importFile").click();
+    $("importFile").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const arr = JSON.parse(await file.text());
+      owned = new Set(arr);
+      saveOwned();
+      render();
+    };
+
+    ["search", "tier", "ownedFilter"].forEach((id) => $(id).addEventListener("input", render));
+
+    (async () => {
+      const res = await fetch("/api/skins");
+      skins = await res.json();
+      const tiers = [...new Set(skins.map((s) => s.tier).filter(Boolean))];
+      for (const t of tiers) {
+        const opt = document.createElement("option");
+        opt.value = t;
+        opt.textContent = t;
+        $("tier").appendChild(opt);
+      }
+      loadOwned();
+      render();
+    })();
+  </script>
+</body>
+</html>
